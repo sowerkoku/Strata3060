@@ -35,7 +35,6 @@
 #include "strata/prefill/share_rules.hpp"
 #include "strata/core/arch_defaults.hpp"
 #include "strata/core/gfx11_extra.hpp"
-#include "strata/core/kfd_quiet.hpp"   // LOAD: the first prompt's buffers at init (integrated gfx11, Linux HIP)
 #include "strata/core/rdna23_opt.hpp"
 #if !defined(STRATA_USE_HIP) && !defined(__HIPCC__) && !defined(STRATA_HIP_GFX906) && !defined(STRATA_GPU_METAL)
 #include <cuda_runtime.h>
@@ -3009,79 +3008,7 @@ bool Prefill::init(const core::WeightTable& wt, const core::ModelGeometry& g, co
             m.owned.push_back(m.ident_table);
     }
     if (!ok) { err = "prefill: host buffers or events for a chunk of " + std::to_string(chunk) + " tokens"; return false; }
-#if defined(STRATA_USE_HIP) && defined(__linux__)
-    // integrated gfx11 (kfd_quiet.hpp, LOAD): the device buffers the first prompt made at its first layer (the int8 experts' q8_1
-    // activations for a whole chunk, their group record; the K/V copy stream with STRATA_KV_PREFETCH=1) are made here, during
-    // the load, so the first request allocates nothing while its kernels run.  The same buffers and sizes the prompt path makes
-    // (it keeps them while a chunk fits: fr_xq_rows >= T); a failure here is not an error, the prompt path then tries as before.
-    if (strata::core::kfd_quiet::load_moves().first_prompt_buffers && T > 0) {
-        if (m.fr_xq == nullptr && cudaMalloc(&m.fr_xq, T * (size_t) (N / 32) * 36) == cudaSuccess) m.fr_xq_rows = (int64_t) T;
-        else if (m.fr_xq == nullptr) { m.fr_xq = nullptr; (void) cudaGetLastError(); }
-        if (m.i8_rec == nullptr && cudaMalloc((void**) &m.i8_rec, strata::prefill::i8grp::kRecBytes) != cudaSuccess) {
-            m.i8_rec = nullptr;
-            (void) cudaGetLastError();
-        }
-        if (const char* kp = std::getenv("STRATA_KV_PREFETCH"); kp != nullptr && std::atoi(kp) != 0) {
-            if ((!m.kv_copy && cudaStreamCreateWithFlags(&m.kv_copy, cudaStreamNonBlocking) != cudaSuccess) ||
-                (!m.kv_released && cudaEventCreateWithFlags(&m.kv_released, cudaEventDisableTiming) != cudaSuccess) ||
-                (!m.kv_ready && cudaEventCreateWithFlags(&m.kv_ready, cudaEventDisableTiming) != cudaSuccess))
-                (void) cudaGetLastError();   // the request makes what is missing, and says so if it cannot
-        }
-    }
-    // and (11-15) the CPU prompt share's pinned buffers, only where the share is armed (STRATA_PREFILL_CPU_SHARE: off by default on
-    // this class): the activations, the rows and their scales at the sizes the first CPU-sharing layer asks for, for the largest chunk
-    // that shares (below cpu_share_max(), the floor of the full stream on an integrated GPU).  The prompt path keeps a buffer that is
-    // large enough and regrows one that is not, as before; a failure here leaves it to the prompt path.
-    if (strata::core::rdna23_active() && T > 0 && cpu_pool_ != nullptr && cpu_share_on()) {
-        const size_t ts = std::min<size_t>(T, (size_t) std::max<int64_t>(cpu_share_max(), 1));
-        const int64_t nt_cap = std::max<int64_t>(cpu_share_nt(), strata::kernels::cpu::MAXT);
-        const size_t rows = (size_t) std::min<int64_t>({(int64_t) ts * K, nt_cap * g.n_expert, share_rows_max()});
-        auto pin = [](float*& p, size_t& n, size_t want) {
-            if (p != nullptr && n >= want) return;
-            if (p != nullptr) { cudaFreeHost(p); p = nullptr; n = 0; }
-            if (cudaHostAlloc((void**) &p, want * sizeof(float), cudaHostAllocDefault) == cudaSuccess) {
-                n = want;
-            } else {
-                p = nullptr;
-                n = 0;
-                (void) cudaGetLastError();
-            }
-        };
-        pin(m.cpu_x, m.cpu_x_n, ts * N);
-        pin(m.cpu_rows, m.cpu_rows_n, rows * N);
-        const bool ones_new = m.cpu_ones == nullptr || m.cpu_ones_n < rows;
-        pin(m.cpu_ones, m.cpu_ones_n, rows);
-        if (ones_new && m.cpu_ones != nullptr) std::fill(m.cpu_ones, m.cpu_ones + rows, 1.0f);
-        if (!m.cpu_x_stream) {
-            if (cudaStreamCreateWithFlags(&m.cpu_x_stream, cudaStreamNonBlocking) != cudaSuccess ||
-                cudaEventCreateWithFlags(&m.cpu_x_ready, cudaEventDisableTiming) != cudaSuccess ||
-                cudaEventCreateWithFlags(&m.cpu_x_done, cudaEventDisableTiming) != cudaSuccess) {
-                if (m.cpu_x_stream) { (void) cudaStreamDestroy(m.cpu_x_stream); m.cpu_x_stream = nullptr; }
-                if (m.cpu_x_ready) { (void) cudaEventDestroy(m.cpu_x_ready); m.cpu_x_ready = nullptr; }
-                if (m.cpu_x_done) { (void) cudaEventDestroy(m.cpu_x_done); m.cpu_x_done = nullptr; }
-                (void) cudaGetLastError();
-            }
-        }
-    } else if (strata::core::kfd_quiet::load_moves().cpu_share_buffers && T > 0 && cpu_pool_ != nullptr && cpu_share_on()) {
-        const size_t ts = std::min<size_t>(T, (size_t) std::max<int64_t>(cpu_share_max(), 1));
-        const size_t rows = (size_t) std::min<int64_t>((int64_t) ts * K, (int64_t) strata::kernels::cpu::MAXT * g.n_expert);
-        auto pin = [](float*& p, size_t& n, size_t want) {
-            if (p != nullptr) return;
-            if (cudaHostAlloc((void**) &p, want * sizeof(float), cudaHostAllocDefault) == cudaSuccess) {
-                n = want;
-            } else {
-                p = nullptr;
-                n = 0;
-                (void) cudaGetLastError();
-            }
-        };
-        pin(m.cpu_x, m.cpu_x_n, ts * N);
-        pin(m.cpu_rows, m.cpu_rows_n, rows * N);
-        const bool ones_new = m.cpu_ones == nullptr;
-        pin(m.cpu_ones, m.cpu_ones_n, rows);
-        if (ones_new && m.cpu_ones != nullptr) std::fill(m.cpu_ones, m.cpu_ones + rows, 1.0f);
-    }
-#elif !defined(STRATA_GPU_METAL)
+#if !defined(STRATA_GPU_METAL)
     // Pre-pin the CPU prompt share buffers + async D2H stream at init time on CUDA so Layer 0 never pays a 30-40 ms
     // cudaHostAlloc stall inside kPfHostGroup and wide cpu_share_nt never reallocates mid-prompt.
     if (T > 0 && cpu_pool_ != nullptr && cpu_share_on()) {
