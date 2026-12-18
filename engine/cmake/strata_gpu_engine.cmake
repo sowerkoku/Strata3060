@@ -130,33 +130,6 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
     target_sources(strata_kernels PRIVATE src/kernels/cuda/loop_adapter.cu)
     target_link_libraries(strata_kernels PUBLIC ${_strata_gpu_blas_target})
   endif()
-  # Exact gfx1100 prompt scorer (PR1825 method port): optional standalone test,
-  # also available where the published source omits tests/.
-  option(STRATA_PARITY_GFX1100_QSA_SCORES "Build the exact gfx1100 QSA score/ID check" OFF)
-  if(STRATA_ENABLE_HIP AND (STRATA_BUILD_TESTS OR STRATA_PARITY_GFX1100_QSA_SCORES))
-    set_source_files_properties(src/kernels/cuda/qsa_scores_gfx1100_test.cu
-                                src/kernels/qsa_scores_gfx1100_parity.cpp PROPERTIES LANGUAGE HIP)
-    add_executable(qsa_scores_gfx1100_parity src/kernels/qsa_scores_gfx1100_parity.cpp
-                                           src/kernels/cuda/qsa_scores_gfx1100_test.cu)
-    target_include_directories(qsa_scores_gfx1100_parity PRIVATE ${_strata_gpu_include_directories})
-    target_link_libraries(qsa_scores_gfx1100_parity PRIVATE strata_kernels ${_strata_gpu_runtime_target})
-    enable_testing()
-    add_test(NAME qsa_scores_gfx1100_parity COMMAND qsa_scores_gfx1100_parity --full)
-    set_tests_properties(qsa_scores_gfx1100_parity PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180
-      ENVIRONMENT "STRATA_SCORES_THREAD=1;STRATA_SCORES_THREAD_TRACE=1")
-  endif()
-  # R9700 Addition 3: standalone unit & perf test for 128K Incremental SAM + GPU multi-order SAM index.
-  if(STRATA_BUILD_TESTS AND (STRATA_ENABLE_HIP OR STRATA_ENABLE_CUDA))
-    add_executable(r9700_suffix_sam_test src/kernels/r9700_suffix_sam_test.cpp)
-    if(STRATA_ENABLE_HIP)
-      set_source_files_properties(src/kernels/r9700_suffix_sam_test.cpp PROPERTIES LANGUAGE HIP)
-    endif()
-    target_include_directories(r9700_suffix_sam_test PRIVATE ${_strata_gpu_include_directories})
-    target_link_libraries(r9700_suffix_sam_test PRIVATE strata_kernels strata_spec ${_strata_gpu_runtime_target})
-    enable_testing()
-    add_test(NAME r9700_suffix_sam_test COMMAND r9700_suffix_sam_test)
-    set_tests_properties(r9700_suffix_sam_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
-  endif()
   # perf-review D-1: the tensor-core prompt attention vs the FP32 kernel and FP64 (GPU, synthetic, no model); with
   # the tests, or alone with -DSTRATA_PARITY_PROMPT_ATTN=ON.  CUDA only: HIP compiles the tensor-core kernel out.
   if((STRATA_BUILD_TESTS OR STRATA_PARITY_PROMPT_ATTN) AND STRATA_ENABLE_CUDA)
@@ -995,12 +968,6 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
     target_link_libraries(gr_upmix_parity PRIVATE strata_prefill )
     add_test(NAME gr_upmix_parity COMMAND gr_upmix_parity)
     set_tests_properties(gr_upmix_parity PROPERTIES SKIP_RETURN_CODE 77)
-    # #6776: the fused write-back + norm against gr_write + gr_norm_rs, bitwise (the HIP build has the same test)
-    set_source_files_properties(tests/hip/prefill_gr_write_norm_parity.cpp PROPERTIES LANGUAGE CUDA)
-    add_executable(gr_write_norm_parity tests/hip/prefill_gr_write_norm_parity.cpp)
-    target_link_libraries(gr_write_norm_parity PRIVATE strata_prefill )
-    add_test(NAME gr_write_norm_parity COMMAND gr_write_norm_parity)
-    set_tests_properties(gr_write_norm_parity PROPERTIES SKIP_RETURN_CODE 77)
     # the two kernels of the layer-major prompt path (STRATA_PREFILL_LAYER_MAJOR=1, #3976): moe_shared_init and
     # moe_scatter_add against a host reference, bitwise for the scatter (GPU, synthetic, no model)
     add_executable(lm_kernels_parity src/prefill/lm_kernels_parity.cu)

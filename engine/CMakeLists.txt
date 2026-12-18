@@ -1,10 +1,9 @@
 # Strata Engine - top-level build.
 #
-# One project builds the engine for every backend: CUDA (STRATA_ENABLE_CUDA), HIP (STRATA_ENABLE_HIP; the layer-split
-# engine is the STRATA_BUILD_SPLIT option), the CPU-only build, and the test
-# programs.  The Intel Arc (SYCL) engine is a separate project in sycl/ (STRATA_ENABLE_SYCL), and the Metal engine
-# one in metal/.  CMakePresets.json has the CPU check preset (`cmake --preset cpu-check`) and the compile-only
-# backend presets used by tools/check and the CI workflows; the release scripts in packaging/ pass their own flags.
+# Hardware fork for one card: NVIDIA CUDA (STRATA_ENABLE_CUDA; the layer-split engine is the STRATA_BUILD_SPLIT
+# option), the CPU-only build, and the test programs.  The AMD/HIP, Intel Arc (SYCL) and Apple Metal backends were
+# pruned from this tree.  CMakePresets.json has the CPU check preset (`cmake --preset cpu-check`); the release
+# scripts in packaging/ pass their own flags.
 #
 # The CUDA kernels need sm_80 or newer (tf32 mma, bf16 math) and the guard below refuses anything older: silently
 # building for a pre-Ampere arch would produce a binary that runs and is wrong about its own performance, which is
@@ -18,24 +17,11 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/strata_ggml.cmake)          # which gg
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/cpu.cmake)         # strata_kernels_cpu, the native (ggml-cpu) expert rows, the CPU tests
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/quant.cmake)       # strata_quant: the Strata quant layer (no ggml) and its oracle tests
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/clean_p2.cmake)    # the clean-room round: unit tests of the rewritten pieces (tests/clean_p2)
-include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/clean_p2_neon.cmake)   # arm64: the NEON tier tests
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/cuda.cmake)        # NVIDIA: toolchain, Strata's prompt kernels (strata_pf_own)
-include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/hip.cmake)         # AMD: gfx906 compat, Strata's prompt kernels on HIP
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/strata_gpu_engine.cmake)    # the GPU engine both of them build
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/mgpu.cmake)        # strata_mgpu: the shared multi-GPU layer (topology probe, planner, transports), P0
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/comm.cmake)        # strata_comm: expert-parallel dispatch, one copy per card (STRATA_UNIEP_MULTICAST), tests
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/bridge.cmake)      # strata_bridge: the hybrid cache translator (.strata-bridge), opt-in library + tests
-# EXPERIMENTAL: the Intel Arc engine, the SYCL port in sycl/ (PR #423; icpx + oneMKL, docs/INTEL_ARC.md). It is its
-# own project that takes the unported sources from src/; with this on, nothing below is configured.
-option(STRATA_ENABLE_SYCL "EXPERIMENTAL: build the Intel Arc (SYCL) engine from sycl/ - docs/INTEL_ARC.md" OFF)
-if(STRATA_ENABLE_SYCL)
-  if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
-    message(FATAL_ERROR "STRATA_ENABLE_SYCL is a separate backend; leave STRATA_ENABLE_CUDA and STRATA_ENABLE_HIP off")
-  endif()
-  message(WARNING "STRATA_ENABLE_SYCL: the Intel Arc engine is experimental (community port, docs/INTEL_ARC.md)")
-  add_subdirectory(sycl)
-  return()
-endif()
 add_compile_definitions(STRATA_VERSION="${PROJECT_VERSION}")
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/strata_symbols.cmake)   # -DSTRATA_KEEP_SYMBOLS=ON: host debug information, same machine code (release scripts keep the symbol files)
 # issue #31: release builds keep a PDB beside the exe (not shipped in it), so a minidump from a stalled engine can
@@ -95,28 +81,8 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(STRATA_ENABLE_CUDA "Build the CUDA targets (Phase 2+)" OFF)
-# AMD gfx906 (MI50, wave64): the same .cu sources compiled as HIP through the gfx906 compat layer.  The CUDA runtime and
-# cuBLAS names are mapped by the headers in include/strata/platform/hip_compat/, which go first on the include path,
-# and CUDA::cudart / CUDA::cublas become aliases of HIP's targets, so every CUDA target below stays as it is.  This is
-# separate from STRATA_ENABLE_HIP (the wave32 RDNA backend): with it on, STRATA_ENABLE_CUDA is on and
-# STRATA_ENABLE_HIP stays off, so every "CUDA" branch of the tree is the one taken.
-option(STRATA_HIP_GFX906 "Build the CUDA targets for AMD gfx906 through HIP (wave64 compat layer)" OFF)
-if(STRATA_HIP_GFX906)
-  if(STRATA_ENABLE_HIP)
-    message(FATAL_ERROR "STRATA_HIP_GFX906 and STRATA_ENABLE_HIP are separate backends; enable only one")
-  endif()
-  set(STRATA_ENABLE_CUDA ON CACHE BOOL "" FORCE)
-endif()
-option(STRATA_ENABLE_HIP "Build the HIP targets for wave32 AMD GPUs (gfx1100, gfx1201; gfx1012/gfx1030 unvalidated)" OFF)
 # llama.cpp's MMQ prompt kernels are no longer in the tree (0.2.16): every CUDA and HIP build compiles Strata's own prompt kernels (strata_pf_own)
 # and the FP16 path.  MMQ comparison builds come from the v0.2.15 tag.
-# The community-made AMD changes (include/strata/core/amd_community.hpp): on by default.  This option is the build half of the one
-# switch STRATA_AMD_COMMUNITY_TUNING: OFF compiles the portable signed-byte dot for gfx1010 again (the SDWA sequence of #4855).
-# The rocBLAS tables are switched at run time (STRATA_AMD_COMMUNITY_TUNING=0).
-option(STRATA_AMD_COMMUNITY_TUNING "Compile the community-made gfx1010 SDWA dot product (the runtime switch of the same name controls the gfx1030 rocBLAS tables)" ON)
-if(NOT STRATA_AMD_COMMUNITY_TUNING)
-  add_compile_definitions(STRATA_AMD_COMMUNITY_DOT_OFF=1)
-endif()
 # The rows one verify / batch window holds (include/strata/kernels/window_limits.hpp): 8, the 0.2.7 window, or 16 (four pipelined
 # groups of 16 slots = 64 slots on a four-card split, docs/BATCHING.md).  Only the CUDA and HIP engines are built from
 # these sources with a wide window; the SYCL and Metal builds never read this variable and keep 8.  A window of up to
@@ -166,12 +132,6 @@ endif()
 option(STRATA_Q6K_EXPERTS "Build the Q6_K gate/up grouped expert kernels (UD-Q6_K_XL, UD-Q5_K_XL)" ON)
 if(STRATA_Q6K_EXPERTS)
   add_compile_definitions(STRATA_Q6K_EXPERTS=1)
-endif()
-if(STRATA_ENABLE_CUDA AND STRATA_ENABLE_HIP AND NOT STRATA_HIP_GFX906)
-  message(FATAL_ERROR "STRATA_ENABLE_CUDA and STRATA_ENABLE_HIP are separate backends; enable only one")
-endif()
-if(STRATA_ENABLE_HIP)
-  include(cmake/hip_backend.cmake)
 endif()
 # Tests are on by default when the build can run them.  What they need: their sources (src/**/*_test.cpp, tests/core,
 # bench/micro; a source drop without them has nothing to build) and the x86 CPU kernels, which most of the CPU suite drives
@@ -261,14 +221,8 @@ if(STRATA_BUILD_CONVERSATION_TESTS)
   endif()
 endif()
 
-if(STRATA_HIP_GFX906)
-  strata_hip_gfx906_toolchain()
-elseif(STRATA_ENABLE_CUDA)
+if(STRATA_ENABLE_CUDA)
   strata_cuda_toolchain()
-elseif(STRATA_ENABLE_HIP)
-  set(_strata_gpu_runtime_target strata_hip_runtime)
-  set(_strata_gpu_blas_target ${STRATA_HIP_BLAS_TARGETS})
-  set(_strata_gpu_include_directories ${STRATA_HIP_COMPAT_INCLUDE_DIR})
 endif()
 
 # Warnings live on an INTERFACE target the project's own code links, NOT in add_compile_options: applied
@@ -284,14 +238,11 @@ target_compile_options(strata_warnings INTERFACE
   $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:MSVC>>:/utf-8>
   $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<CXX_COMPILER_ID:MSVC>>>:-Wall>
   $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<CXX_COMPILER_ID:MSVC>>>:-Wextra>
-  $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CXX_COMPILER_ID:MSVC>>:-Xcompiler=/W4>
-  $<$<COMPILE_LANGUAGE:HIP>:-Wall>
-  $<$<COMPILE_LANGUAGE:HIP>:-Wextra>)
+  $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CXX_COMPILER_ID:MSVC>>:-Xcompiler=/W4>)
 if(STRATA_WERROR)
   target_compile_options(strata_warnings INTERFACE
     $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:MSVC>>:/WX>
-    $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<CXX_COMPILER_ID:MSVC>>>:-Werror>
-    $<$<COMPILE_LANGUAGE:HIP>:-Werror>)
+    $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<CXX_COMPILER_ID:MSVC>>>:-Werror>)
 endif()
 
 # ---- strata_artifact -------------------------------------------------------
@@ -325,10 +276,6 @@ if(STRATA_BUILD_TESTS)
   add_executable(stream_watch_test tests/core/stream_watch_test.cpp)
   target_include_directories(stream_watch_test PRIVATE include)
   add_test(NAME stream_watch_test COMMAND stream_watch_test)
-  # AMD on Linux: how long the driver paused this process's GPU work (a fake KFD tree; the stall and request lines)
-  add_executable(gpu_pause_time_test tests/core/gpu_pause_time_test.cpp)
-  target_include_directories(gpu_pause_time_test PRIVATE include)
-  add_test(NAME gpu_pause_time_test COMMAND gpu_pause_time_test)
   # the picture reader's room in the resident RAM mode (owner 11-11, reader on demand): the reserve rule, no GPU
   add_executable(reader_room_test tests/core/reader_room_test.cpp)
   target_include_directories(reader_room_test PRIVATE include)
@@ -396,10 +343,6 @@ if(STRATA_BUILD_TESTS)
   add_executable(ink_names_test tests/core/ink_names_test.cpp)
   target_include_directories(ink_names_test PRIVATE include)
   add_test(NAME ink_names_test COMMAND ink_names_test)
-  # the HIP hybrid engine uses a promoted expert at a fixed point, not when its copy happens to be done (repeat-run logits, no GPU)
-  add_executable(ink_hip_promote_policy_test tests/core/ink_hip_promote_policy_test.cpp)
-  target_include_directories(ink_hip_promote_policy_test PRIVATE src/inkling2/hip)
-  add_test(NAME ink_hip_promote_policy_test COMMAND ink_hip_promote_policy_test)
   # a BF16 / F16 mtp.safetensors: the drafter's norm weights, biases and fuse_weight are widened to F32 (no GPU)
   add_executable(ink_widen_test tests/core/ink_widen_test.cpp)
   target_include_directories(ink_widen_test PRIVATE include)
@@ -418,10 +361,6 @@ if(STRATA_BUILD_TESTS)
   target_include_directories(ink_chunk_test PRIVATE include)
   add_test(NAME ink_chunk_test COMMAND ink_chunk_test)
   add_test(NAME ink_sm120a_cmake COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/ink_sm120a_test.cmake)
-  # the SYCL runner's memory need per slot and the most --parallel a card holds, checked before it allocates (no GPU)
-  add_executable(ink_sy_fit_test tests/core/ink_sy_fit_test.cpp)
-  target_include_directories(ink_sy_fit_test PRIVATE src/inkling2/sycl)
-  add_test(NAME ink_sy_fit_test COMMAND ink_sy_fit_test)
   # #6779: the host sampler's top-K selection (one pass) leaves exactly what partial_sort left, ties included (no GPU)
   add_executable(ink_sample_topk_test tests/core/ink_sample_topk_test.cpp)
   target_include_directories(ink_sample_topk_test PRIVATE include src/inkling2)
@@ -430,18 +369,6 @@ if(STRATA_BUILD_TESTS)
   add_executable(kv_host_dma_test tests/core/kv_host_dma_test.cpp)
   target_include_directories(kv_host_dma_test PRIVATE include)
   add_test(NAME kv_host_dma_test COMMAND kv_host_dma_test)
-  # the wait before READY on an integrated AMD GPU (the counter reader and the wait, faked clock; no GPU)
-  add_executable(kfd_settle_test tests/core/kfd_settle_test.cpp)
-  target_include_directories(kfd_settle_test PRIVATE include)
-  add_test(NAME kfd_settle_test COMMAND kfd_settle_test)
-  # keeping the KFD quiet on an integrated gfx11 GPU: the switches, the load order's rule (no GPU)
-  add_executable(kfd_quiet_test tests/core/kfd_quiet_test.cpp)
-  target_include_directories(kfd_quiet_test PRIVATE include)
-  add_test(NAME kfd_quiet_test COMMAND kfd_quiet_test)
-  # the file-cache give-back during and after the expert load on an integrated AMD GPU (a temporary file; no GPU)
-  add_executable(page_cache_drop_test tests/core/page_cache_drop_test.cpp)
-  target_include_directories(page_cache_drop_test PRIVATE include)
-  add_test(NAME page_cache_drop_test COMMAND page_cache_drop_test)
   add_executable(logit_bias_test src/core/logit_bias_test.cpp)
   target_include_directories(logit_bias_test PRIVATE include)
   add_test(NAME logit_bias_test COMMAND logit_bias_test)
@@ -884,13 +811,6 @@ if(STRATA_NATIVE_EXPERTS)
   endif()
   if(STRATA_ENABLE_CUDA)
     strata_cuda_prompt_tests()
-  elseif(STRATA_ENABLE_HIP AND TARGET ggml-base)   # (these test programs read ggml's headers and link ggml-base as their oracle)
-    strata_hip_prompt_tests()
-  endif()
-  if(STRATA_ENABLE_HIP AND TARGET ggml-base)
-    # Optional real-model diagnostic: pass the GGUF shard containing the native PLE key.
-    add_executable(hip_ple_iq4 tests/hip/ple_iq4.cpp)
-    target_link_libraries(hip_ple_iq4 PRIVATE strata_kernels strata_hip_runtime ggml-base)
   endif()
   if(TARGET ggml-cpu)   # (the programs against ggml, to the matching endif: only in a build that has ggml)
   # the NVFP4 AVX-512 and AVX2 rows vs ggml-cpu's vec_dot, and their speed (CPU only; optional arg: a pack's experts.bin)
@@ -1077,9 +997,6 @@ if(STRATA_BUILD_TESTS)
   endif()
 endif()
 
-# ---- HIP gfx906: every CUDA source of the tree is compiled as HIP ----
-strata_hip_gfx906_sources()
-
 # ---- strata-split: the opt-in engine that splits every layer across 2-4 NVIDIA cards (src/split, from sFNX, MIT, John Fink) ----
 # OFF by default, Linux + CUDA or HIP only, no other target depends on it; see src/split/CMakeLists.txt and docs/SPLIT_ENGINE.md.
 option(STRATA_BUILD_SPLIT "Build strata-split: sFNX's split-every-layer engine, host-memory exchange (Linux, CUDA or HIP gfx1201, 2-4 cards)" OFF)
@@ -1099,8 +1016,8 @@ endif()
 # OFF by default so existing CI presets stay unchanged; unified CMake build alongside strata / strata-q36 / strata-split / strata-inkling.
 option(STRATA_BUILD_HY4 "Build strata-hy4: Tencent Hy4-Flash .strata engine (CUDA or HIP)" OFF)
 if(STRATA_BUILD_HY4)
-  if(NOT STRATA_ENABLE_CUDA AND NOT STRATA_ENABLE_HIP)
-    message(FATAL_ERROR "STRATA_BUILD_HY4 requires STRATA_ENABLE_CUDA=ON or STRATA_ENABLE_HIP=ON (Metal/SYCL have dedicated scripts in src/hy4flash/)")
+  if(NOT STRATA_ENABLE_CUDA)
+    message(FATAL_ERROR "STRATA_BUILD_HY4 requires STRATA_ENABLE_CUDA=ON")
   endif()
   find_path(STRATA_HY4_ZSTD_INCLUDE_DIR zstd.h)
   find_library(STRATA_HY4_ZSTD_LIBRARY NAMES zstd libzstd zstd_static)
@@ -1134,11 +1051,7 @@ if(STRATA_BUILD_HY4)
     set(_strata_hy4_reader src/hy4flash/metal/strata_reader_nozstd.cpp)
   endif()
   set(_strata_hy4_gpu_srcs src/hy4flash/run/hy4_main.hip.cpp src/hy4flash/run/mla_attn.hip.cpp)
-  if(STRATA_ENABLE_CUDA)
-    set_source_files_properties(${_strata_hy4_gpu_srcs} PROPERTIES LANGUAGE CUDA)
-  else()
-    set_source_files_properties(${_strata_hy4_gpu_srcs} PROPERTIES LANGUAGE HIP)
-  endif()
+  set_source_files_properties(${_strata_hy4_gpu_srcs} PROPERTIES LANGUAGE CUDA)
   add_executable(strata-hy4 ${_strata_hy4_gpu_srcs}
     src/hy4flash/run/hy4_engram.cpp src/hy4flash/run/hy4_cpu_experts.cpp src/hy4flash/run/hy4_cpu_k512.cpp ${_strata_hy4_reader})
   strata_utf8_manifest(strata-hy4)
@@ -1178,10 +1091,8 @@ if(STRATA_BUILD_TESTS)
   set(_strata_test_kinds "cpu")
   if(STRATA_ENABLE_CUDA)
     string(APPEND _strata_test_kinds ", cuda")
-  elseif(STRATA_ENABLE_HIP)
-    string(APPEND _strata_test_kinds ", hip")
   else()
-    string(APPEND _strata_test_kinds " (gpu tests not registered: neither STRATA_ENABLE_CUDA nor STRATA_ENABLE_HIP is on)")
+    string(APPEND _strata_test_kinds " (gpu tests not registered: STRATA_ENABLE_CUDA is off)")
   endif()
   if(NOT STRATA_NATIVE_EXPERTS)
     string(APPEND _strata_test_kinds " (native-expert tests not registered: STRATA_NATIVE_EXPERTS=OFF)")
