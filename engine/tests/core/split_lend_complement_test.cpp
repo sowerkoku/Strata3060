@@ -28,25 +28,25 @@ extern "C" cudaError_t __wrap_cudaMalloc(void** p, size_t n) {
 }
 extern "C" cudaError_t __wrap_cudaFree(void* p) { std::free(p); return cudaSuccess; }
 extern "C" cudaError_t __wrap_cudaMemset(void* d, int v, size_t n) { std::memset(d, v, n); return cudaSuccess; }
-extern "C" cudaError_t __wrap_cudaMemcpy(void* d, const void* s, size_t n, cudaMemcpyKind k) {
+extern "C" cudaError_t __wrap_cudaMemcpy(void* d, const void* s, size_t n, cudaMemcpyKind) {
     std::memcpy(d, s, n);
     return cudaSuccess;
 }
-extern "C" cudaError_t __wrap_cudaMemcpyAsync(void* d, const void* s, size_t n, cudaMemcpyKind k, cudaStream_t st) {
+extern "C" cudaError_t __wrap_cudaMemcpyAsync(void* d, const void* s, size_t n, cudaMemcpyKind, cudaStream_t) {
     std::memcpy(d, s, n);
     return cudaSuccess;
 }
-extern "C" cudaError_t __wrap_cudaStreamSynchronize(cudaStream_t st) { return cudaSuccess; }
+extern "C" cudaError_t __wrap_cudaStreamSynchronize(cudaStream_t) { return cudaSuccess; }
 extern "C" cudaError_t __wrap_cudaDeviceSynchronize(void) { return cudaSuccess; }
 extern "C" cudaError_t __wrap_cudaGetLastError(void) { return cudaSuccess; }
 extern "C" cudaError_t __wrap_cudaGetDevice(int* d) { *d = 0; return cudaSuccess; }
-extern "C" cudaError_t __wrap_cudaSetDevice(int d) { return cudaSuccess; }
+extern "C" cudaError_t __wrap_cudaSetDevice(int) { return cudaSuccess; }
 extern "C" cudaError_t __wrap_cudaMemGetInfo(size_t* free_b, size_t* total_b) {
     *free_b = 64ull << 30;
     *total_b = 128ull << 30;
     return cudaSuccess;
 }
-extern "C" cudaError_t __wrap_cudaHostAlloc(void** p, size_t n, unsigned f) {
+extern "C" cudaError_t __wrap_cudaHostAlloc(void** p, size_t n, unsigned) {
     *p = std::malloc(n);
     return *p ? cudaSuccess : cudaErrorMemoryAllocation;
 }
@@ -78,7 +78,7 @@ struct TempDirectory {
     }
 };
 
-const uint8_t truth_byte(int64_t l, int64_t e, size_t i) {
+uint8_t truth_byte(int64_t l, int64_t e, size_t i) {
     return (uint8_t) ((i * 131u + (size_t) (l * kExperts + e) * 37u) ^ (i >> 8));
 }
 
@@ -145,7 +145,7 @@ void test_split_lend_region_served_from_ram() {
     require(rig.src.resident_lent_slots() == 4, "the copy reports both stages' lend regions");
     for (int64_t l = 0; l < kLayers; ++l)
         for (int64_t e = 0; e < kExperts; ++e) {
-            const bool in_a_cache = true;   // every pair is held by some stage's cache: none is in the complement
+            // every pair is held by some stage's cache: none is in the complement
             require(rig.src.has_resident(l, e) == (e >= 2), "the copy holds exactly the two stages' lent experts");
         }
 

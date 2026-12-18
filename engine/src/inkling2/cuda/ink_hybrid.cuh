@@ -90,7 +90,7 @@ inline uint64_t ink_ram_available_bytes() noexcept {
             const uint64_t lim = std::strtoull(buf, nullptr, 10);
             uint64_t cur = 0, inact = 0;
             if (FILE* fc = std::fopen("/sys/fs/cgroup/memory.current", "r")) {
-                (void)std::fscanf(fc, "%llu", (unsigned long long*)&cur);
+                const int mem_rc = std::fscanf(fc, "%llu", (unsigned long long*)&cur); (void) mem_rc;
                 std::fclose(fc);
             }
             if (FILE* fs = std::fopen("/sys/fs/cgroup/memory.stat", "r")) {

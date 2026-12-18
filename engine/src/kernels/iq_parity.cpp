@@ -44,12 +44,12 @@ int main(int argc, char** argv) {
             continue;
         }
         int hdr[3];
-        std::fread(hdr, 4, 3, f);
+        const size_t rd_hdr = std::fread(hdr, 4, 3, f); (void) rd_hdr;
         const int type = hdr[0], rows = hdr[1], cols = hdr[2];
         std::vector<uint8_t> raw;
         { uint8_t buf[1 << 16]; size_t n; while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) raw.insert(raw.end(), buf, buf + n); }
         std::vector<float> ref((size_t) rows * cols);
-        std::fread(ref.data(), 4, ref.size(), g);
+        const size_t rd_ref = std::fread(ref.data(), 4, ref.size(), g); (void) rd_ref;
         std::fclose(f);
         std::fclose(g);
         void* dw = nullptr;

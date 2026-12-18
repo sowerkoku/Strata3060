@@ -472,12 +472,6 @@ bool batch_side_mixer_on() {
     }();
     return v;
 }
-// STRATA_BATCH_ATTN_ROWS=1 / STRATA_BATCH_GDN_GROUPS=1 (opt-in, #2234): see record_window and capture_commit_batch.  Read at the
-// first use, like the switches above (main() sets platform defaults after the namespace-scope constants are initialised).
-bool env_nonzero(const char* name) {
-    const char* v = std::getenv(name);
-    return v != nullptr && std::atoi(v) != 0;
-}
 std::atomic<bool> g_mk_off{false};
 bool g_megakernel() {
 #if defined(STRATA_USE_HIP) && !defined(STRATA_HIP_GFX906)
@@ -1366,7 +1360,7 @@ bool Verifier::init(const WeightTable& wt, const ModelGeometry& g, SessionState&
             tap_req_.erase(std::unique(tap_req_.begin(), tap_req_.end()), tap_req_.end());
             if (lb_ == 0 && !tap_req_.empty()) tap_split_path = tap_path;
             if (lb_ == 0 && tap_req_.empty())
-                std::fprintf(stderr, "strata: STRATA_TAP_FILE ignored: STRATA_TAP_LAYERS names no layer in 0..%d\n", g.n_layers - 2);
+                std::fprintf(stderr, "strata: STRATA_TAP_FILE ignored: STRATA_TAP_LAYERS names no layer in 0..%lld\n", (long long) (g.n_layers - 2));
         } else if (tap_path != nullptr && lb_ == 0) {
             std::fprintf(stderr, "strata: STRATA_TAP_FILE ignored: the drafter owns this layer split's taps\n");
         }

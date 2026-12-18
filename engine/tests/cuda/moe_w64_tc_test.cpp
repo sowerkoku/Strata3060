@@ -21,14 +21,14 @@ namespace k = strata::kernels;
 
 namespace {
 
-void ck(cudaError_t e, const char* w) {
+[[maybe_unused]] void ck(cudaError_t e, const char* w) {
     if (e != cudaSuccess) {
         std::fprintf(stderr, "moe_w64_tc_test: %s: %s\n", w, cudaGetErrorString(e));
         std::exit(1);
     }
 }
 
-void set_env(const char* key, const char* val) {
+[[maybe_unused]] void set_env(const char* key, const char* val) {
 #if defined(_WIN32)
     _putenv_s(key, val ? val : "");
 #else
@@ -44,7 +44,7 @@ uint16_t rand_fp16_scale(std::mt19937& rng, bool allow_neg) {
     return (uint16_t) (sign | exp | mant);
 }
 
-void fill_kquant_blob(int ty, uint8_t* dst, size_t n_rows, int n_in, std::mt19937& rng) {
+[[maybe_unused]] void fill_kquant_blob(int ty, uint8_t* dst, size_t n_rows, int n_in, std::mt19937& rng) {
     const size_t n_sb = n_rows * (size_t) (n_in / 256);
     if (ty == 10) {   // Q2_K: 84 B (uint8 scales[16], uint8 qs[64], half d at 80, half dmin at 82)
         for (size_t b = 0; b < n_sb; ++b) {
@@ -117,7 +117,7 @@ void fill_kquant_blob(int ty, uint8_t* dst, size_t n_rows, int n_in, std::mt1993
 
 // Build a realistic Zipf routing plan covering hot (>16 -> multi-tile split!), warm (9..16 -> has_nt1),
 // and cold (1..8 -> 1-MMA shortcut) experts totaling `T * 8` entries.
-void build_zipf_plan(int T, int n_blobs, const uint8_t* d_blobs, size_t slot,
+[[maybe_unused]] void build_zipf_plan(int T, int n_blobs, const uint8_t* d_blobs, size_t slot,
                      std::vector<unsigned long long>& hptr, std::vector<int32_t>& hstart,
                      std::vector<int32_t>& hdst, std::vector<int32_t>& htok, int& ng_out) {
     const int cap = T * 8;

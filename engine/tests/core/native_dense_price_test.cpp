@@ -90,7 +90,7 @@ void write_pack(const fs::path& dir) {
         }
     }
     std::ofstream(dir / "index.txt", std::ios::binary) << idx;
-    std::vector<char> bytes((size_t) (hc_rows * HC_ROW_BYTES ? hc_rows * HC_ROW_BYTES : 16), 0);
+    std::vector<char> bytes((size_t) (hc_rows * HC_ROW_BYTES != 0 ? hc_rows * HC_ROW_BYTES : 16), 0);
     std::ofstream(dir / "dense.bin", std::ios::binary).write(bytes.data(), (std::streamsize) bytes.size());
 }
 

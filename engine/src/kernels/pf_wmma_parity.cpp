@@ -139,8 +139,7 @@ int run(int ty, int n_out, int K, std::mt19937& rng) {
                 double s = 0;
                 const uint16_t* wr = &q[((size_t) e * n_out + n) * K];
                 for (int kk = 0; kk < K; ++kk) {
-                    __half h; std::memcpy(&h, &wr[kk], 2);
-                    s += (double) __half2float(h) * (double) __half2float(x[(size_t) r * K + kk]);
+                    s += (double) __half2float(__ushort_as_half(wr[kk])) * (double) __half2float(x[(size_t) r * K + kk]);
                 }
                 scale = std::max(scale, std::fabs(s));
                 worst = std::max(worst, std::fabs(s - (double) y[(size_t) r * n_out + n]));

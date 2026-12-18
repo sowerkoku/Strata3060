@@ -47,9 +47,7 @@ void check(cudaError_t e, const char* what) {
 
 // the FP16 store's value back as FP32, for the one normalized-output comparison
 float half_to_float(uint16_t u) {
-    __half h;
-    std::memcpy(&h, &u, 2);
-    return __half2float(h);
+    return __half2float(__ushort_as_half(u));
 }
 
 // deterministic LCG - the same inputs on every machine and every run
