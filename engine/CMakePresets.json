@@ -1,6 +1,10 @@
 {
   "version": 5,
-  "cmakeMinimumRequired": { "major": 3, "minor": 24, "patch": 0 },
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 24,
+    "patch": 0
+  },
   "configurePresets": [
     {
       "name": "cpu-check",
@@ -20,7 +24,9 @@
       "displayName": "CPU check build with the native expert tests",
       "description": "As cpu-check plus the native (IQ) expert kernels and their tests. The ggml oracle is the vendored third_party/strata-ggml (no download); -DSTRATA_ORACLE_GGML_DIR=<llama.cpp checkout> replaces it (tests only).",
       "inherits": "cpu-check",
-      "cacheVariables": { "STRATA_NATIVE_EXPERTS": "ON" }
+      "cacheVariables": {
+        "STRATA_NATIVE_EXPERTS": "ON"
+      }
     },
     {
       "name": "cuda-compile",
@@ -39,35 +45,41 @@
         "STRATA_EXPERIMENTAL_SM60": "OFF",
         "CMAKE_CUDA_ARCHITECTURES": "86-real;89-real;89-virtual"
       }
-    },
-    {
-      "name": "hip-compile",
-      "displayName": "HIP compile-only (the release flags of packaging/build_hip_linux.sh, no tests)",
-      "description": "Builds the strata target for gfx1100 and gfx1201 with ROCm's hipcc. A release build links no ggml; if hipcc is not on PATH pass -DCMAKE_HIP_COMPILER=<rocm>/llvm/bin/clang++.",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/${presetName}",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "STRATA_ENABLE_HIP": "ON",
-        "STRATA_ENABLE_CUDA": "OFF",
-        "STRATA_BUILD_TESTS": "OFF",
-        "STRATA_PORTABLE": "ON",
-        "CMAKE_HIP_ARCHITECTURES": "gfx1100;gfx1201"
-      }
     }
   ],
   "buildPresets": [
-    { "name": "cpu-check", "configurePreset": "cpu-check", "jobs": 0 },
-    { "name": "cpu-check-native", "configurePreset": "cpu-check-native", "jobs": 0 },
-    { "name": "cuda-compile", "configurePreset": "cuda-compile", "targets": ["strata"], "jobs": 0 },
-    { "name": "hip-compile", "configurePreset": "hip-compile", "targets": ["strata"], "jobs": 0 }
+    {
+      "name": "cpu-check",
+      "configurePreset": "cpu-check",
+      "jobs": 0
+    },
+    {
+      "name": "cpu-check-native",
+      "configurePreset": "cpu-check-native",
+      "jobs": 0
+    },
+    {
+      "name": "cuda-compile",
+      "configurePreset": "cuda-compile",
+      "targets": [
+        "strata"
+      ],
+      "jobs": 0
+    }
   ],
   "testPresets": [
     {
       "name": "cpu-check",
       "configurePreset": "cpu-check",
-      "output": { "outputOnFailure": true, "shortProgress": true },
-      "execution": { "timeout": 120, "noTestsAction": "error", "jobs": 4 }
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true
+      },
+      "execution": {
+        "timeout": 120,
+        "noTestsAction": "error",
+        "jobs": 4
+      }
     },
     {
       "name": "cpu-check-native",

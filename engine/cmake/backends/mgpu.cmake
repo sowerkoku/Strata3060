@@ -7,7 +7,7 @@
 #
 # Called from CMakeLists.txt after strata_cpu_tests(); `_strata_gpu_runtime_target` / `_strata_gpu_include_directories` are set by then.
 macro(strata_mgpu)
-  if(STRATA_BUILD_TESTS OR STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
+  if(STRATA_BUILD_TESTS OR STRATA_ENABLE_CUDA)
     add_library(strata_mgpu_core STATIC
       src/mgpu/device_set.cpp src/mgpu/placement.cpp src/mgpu/transport_choice.cpp src/mgpu/pcie_link.cpp)
     target_include_directories(strata_mgpu_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -24,7 +24,7 @@ macro(strata_mgpu)
     endforeach()
   endif()
 
-  if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
+  if(STRATA_ENABLE_CUDA)
     add_library(strata_mgpu STATIC
       src/mgpu/device_guard.cpp src/mgpu/probe.cpp src/mgpu/probe_kernels.cu src/mgpu/transport_rt.cpp)
     target_include_directories(strata_mgpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${_strata_gpu_include_directories})
