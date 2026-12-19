@@ -80,29 +80,6 @@ int main() {
 #else
     CHECK(kGfx12PromptDefaultsOn);
 #endif
-    // the registered arena asks for no transparent huge pages on an integrated gfx11 GPU under Linux (780M, 880M / 890M, Strix Halo, Krackan gfx1152, Gorgon Point gfx1153),
-    // detected from the device (integrated + arch), with or without the target-feature suffix; never on Windows, never on a discrete card
-    for (const char* g : {"gfx1103", "gfx1150", "gfx1151", "gfx1152", "gfx1153", "gfx1103:sramecc-:xnack-", "gfx1151:sramecc+:xnack-"}) {
-        CHECK(igpu_arena_no_thp_default(g, true, false));
-        CHECK(!igpu_arena_no_thp_default(g, true, true));     // Windows: unchanged
-        CHECK(!igpu_arena_no_thp_default(g, false, false));   // not integrated
-    }
-    for (const char* g : {"gfx1100", "gfx1101", "gfx1102", "gfx1200", "gfx1201", "gfx1030", "gfx1036", "gfx11030", "gfx11031", "", "gfx90a"})
-        CHECK(!igpu_arena_no_thp_default(g, true, false));
-    // the wait before READY (kfd_settle.hpp) is for the same class: integrated gfx1103 / gfx1150..gfx1153 under Linux, nothing else
-    for (const char* g : {"gfx1103", "gfx1150", "gfx1151", "gfx1152", "gfx1153", "gfx1103:sramecc-:xnack-"}) {
-        CHECK(igpu_kfd_settle_default(g, true, false));
-        CHECK(!igpu_kfd_settle_default(g, true, true));     // Windows
-        CHECK(!igpu_kfd_settle_default(g, false, false));   // not integrated
-    }
-    for (const char* g : {"gfx1100", "gfx1201", "gfx90a", "gfx1030", ""}) CHECK(!igpu_kfd_settle_default(g, true, false));
-    // the file-cache give-back during and after the expert load (page_cache_drop.hpp): the same class
-    for (const char* g : {"gfx1103", "gfx1150", "gfx1151", "gfx1152", "gfx1153", "gfx1103:sramecc-:xnack-"}) {
-        CHECK(igpu_cache_drop_default(g, true, false));
-        CHECK(!igpu_cache_drop_default(g, true, true));     // Windows
-        CHECK(!igpu_cache_drop_default(g, false, false));   // not integrated
-    }
-    for (const char* g : {"gfx1100", "gfx1201", "gfx90a", "gfx1030", ""}) CHECK(!igpu_cache_drop_default(g, true, false));
     // STRATA_HIP_PROMPT_F16 (gemm.cu prompt_f16): "1" = on anywhere, any other set value = off (the way back), unset = on for the Linux integrated 780M and
     // (#5151) for a discrete RX 6000 card (gfx1030 / gfx1031 / gfx1032, Linux and Windows)
     for (const char* g : {"gfx1030", "gfx1031", "gfx1032", "gfx1031:xnack-"}) {
@@ -138,33 +115,6 @@ int main() {
     CHECK(arena_skip_thp_request("", false, false));          // set but empty: skipped, as before
     CHECK(arena_skip_thp_request(nullptr, true, false));      // THP "always": never requested (#771)
     CHECK(arena_skip_thp_request("0", true, true));
-    // 021-minipc: UMA mode is NOT a default (slower, resets not fixed): off with nothing asked; the logic below runs with on=true
-    CHECK(!kIgpuUmaArenaDefaultOn);
-    CHECK(!igpu_uma_arena_default("gfx1103", true, false));
-    // 021-minipc: UMA mode (the expert arena stays unregistered) is chosen for the Radeon 780M only: gfx1103 + integrated + not Windows
-    unset("STRATA_UMA_REGISTER");
-    CHECK(igpu_uma_arena_default("gfx1103", true, false, true));
-    CHECK(igpu_uma_arena_default("gfx1103:sramecc-:xnack-", true, false, true));
-    CHECK(!igpu_uma_arena_default("gfx1103", true, true, true));      // Windows: not measured
-    CHECK(!igpu_uma_arena_default("gfx1103", false, false, true));    // a gfx1103 that is not integrated
-    for (const char* g : {"gfx1150", "gfx1151", "gfx1152", "gfx1100", "gfx1101", "gfx1200", "gfx1201", "gfx1030", "gfx11030", "", "gfx90a"})
-        CHECK(!igpu_uma_arena_default(g, true, false, true));
-    // 0.2.1.2: Strix Halo on Windows is unregistered by default (on or off), nothing else on Windows; Linux gfx1151 unchanged
-    CHECK(igpu_uma_arena_default("gfx1151", true, true));
-    CHECK(igpu_uma_arena_default("gfx1151:sramecc+:xnack-", true, true));
-    CHECK(!igpu_uma_arena_default("gfx1151", false, true));           // not integrated
-    CHECK(!igpu_uma_arena_default("gfx1151", true, false));           // Linux
-    for (const char* g : {"gfx1150", "gfx1152", "gfx1103", "gfx1100", "gfx1101", "gfx1102", "gfx1200", "gfx1201", "gfx1030", "", "gfx90a"})
-        CHECK(!igpu_uma_arena_default(g, true, true));
-    CHECK(!igpu_uma_arena_default(nullptr, true, true));
-    put("STRATA_UMA_REGISTER", "1");
-    CHECK(!igpu_uma_arena_default("gfx1151", true, true));
-    unset("STRATA_UMA_REGISTER");
-    CHECK(!igpu_uma_arena_default(nullptr, true, false, true));
-    put("STRATA_UMA_REGISTER", "1");
-    CHECK(!igpu_uma_arena_default("gfx1103", true, false, true));     // the user registers the arena as before
-    unset("STRATA_UMA_REGISTER");
-    // both platforms: no Windows guard on the iGPU set (the owner wants it there too; untested on Windows is only said in the log)
     // ---- STRATA_DEFAULTS=026 (defaults_026.hpp): every 0.2.7 Qwen default gives v0.2.6's answer; an explicit variable is decided by the caller first
     {
         const double GiB = 1073741824.0;

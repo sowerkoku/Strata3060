@@ -2,8 +2,8 @@
 //
 // The *_cuda / apply_*_cuda tables set the Linux CUDA engine's default switches (parallel-request stack, GDN
 // tensor-core scan).  prompt_f16_resolve and arena_skip_thp_request are inline helpers consumed by gemm.cu and
-// pinned.cu without linking this translation unit.  gfx12_prefill_share_default and the igpu_*_default rules
-// are AMD-GPU defaults, retained for now and removed by later hardware-pruning passes.
+// pinned.cu without linking this translation unit.  gfx12_prefill_share_default is an AMD-GPU default, retained
+// for now and removed by a later hardware-pruning pass.
 #pragma once
 
 #include "strata/kernels/gfx_arch.hpp"
@@ -23,29 +23,6 @@ namespace strata::core {
 bool gfx12_prefill_share_default(const char* gcn_arch, bool defaults026);
 bool gfx12_prefill_share_default(const char* gcn_arch);
 
-/// 021-minipc: UMA mode (the expert arena stays unregistered).  Exact (no bit changes) but NOT a default: measured on the 780M it was
-/// 1-4% slower and did not stop the resets (4 of 20 runs against 1 of 10), so kIgpuUmaArenaDefaultOn is false.  When true it applies
-/// to the Radeon 780M only (gfx1103, integrated, Linux).  EXCEPT a Strix Halo on Windows (gfx1151, integrated): there it is always on (0.2.1.2,
-/// registering the arena used up all free VRAM and the engine did not start).  STRATA_UMA_REGISTER=1
-/// registers the arena as before; STRATA_ARENA_PIN_GIB=none selects UMA mode per run.
-inline constexpr bool kIgpuUmaArenaDefaultOn = false;
-bool igpu_uma_arena_default(const char* gcn_arch, bool integrated, bool windows, bool on = kIgpuUmaArenaDefaultOn);
-
-/// the registered expert arena asks for no transparent huge pages on an integrated gfx11 GPU under Linux (gfx1103 Radeon
-/// 780M, gfx1150 880M / 890M, gfx1151 Strix Halo; detected from the device: `integrated` and the arch name).  MADV_HUGEPAGE on a registered
-/// range adds direct compaction and khugepaged collapse in it; each move invalidates the range, KFD evicts the process's queues, and the
-/// gc 11 MES firmware resets the GPU when a dispatch sits in a barrier (notes-minipc.md).  Radeon 780M, Q2_0 pack, registered 31.6 GiB arena,
-/// one engine at a time: huge pages requested 9 starts, 8 ended in "unspecified launch failure" in the first prompt; not requested 3 of 3 ran.
-/// Setup already wrote STRATA_NO_ARENA_THP=1 for its 780M opt-in; this makes it the engine's own rule.
-/// STRATA_NO_ARENA_THP=0 asks for them (unset = this rule; =1 = never, as before).  Windows and discrete cards: unchanged.
-bool igpu_arena_no_thp_default(const char* gcn_arch, bool integrated, bool windows);
-/// the wait before READY (strata/core/kfd_settle.hpp) applies to the same class: an integrated gfx11 GPU under Linux (gfx1103,
-/// gfx1150, gfx1151), where the registered expert arena is a KFD userptr and the kernel's page moves right after the load evict the
-/// process's queues.  Never Windows, never a discrete card.  STRATA_NO_KFD_SETTLE=1 turns the wait off.
-bool igpu_kfd_settle_default(const char* gcn_arch, bool integrated, bool windows);
-/// the file-cache give-back during and after the expert load (strata/core/page_cache_drop.hpp) applies to the same class: an integrated
-/// gfx11 GPU under Linux (gfx1103, gfx1150, gfx1151).  Never Windows, never a discrete card.  STRATA_NO_ARENA_CACHE_DROP=1 turns it off.
-bool igpu_cache_drop_default(const char* gcn_arch, bool integrated, bool windows);
 /// The 16-bit prompt GEMMs FP16 in and out (STRATA_HIP_PROMPT_F16, gemm.cu prompt_f16()): `env` is the variable's text (nullptr = unset).  "1" = on, any other set
 /// value = off (the way back); unset = the device rule: on for a Radeon 780M (gfx1103, integrated, Linux) and, #5151, for a discrete RX 6000 card (gfx1030 /
 /// gfx1031 / gfx1032, Linux and Windows: rocBLAS has tuned kernels for FP16 in / FP16 out only there); off everywhere else (gfx11 and gfx12 cards, the integrated
@@ -59,7 +36,7 @@ inline bool prompt_f16_resolve(const char* env, const char* gcn_arch, bool integ
            strata::kernels::gfx_arch_is(gcn_arch, "gfx1032");
 }
 /// Whether the expert arena skips its MADV_HUGEPAGE request: `no_arena_thp` is STRATA_NO_ARENA_THP (nullptr when unset): "0" asks for the huge
-/// pages, any other value skips the request; unset leaves it to `igpu_rule` (igpu_arena_no_thp_default for this device).  `thp_always`: the
+/// pages, any other value skips the request; unset leaves it to `igpu_rule` (the device's arena-THP rule, set by the engine).  `thp_always`: the
 /// kernel's THP mode is "always" (the request would add nothing, #771).  Inline: src/core/pinned.cu (strata_core) uses it without
 /// linking arch_defaults.cpp.
 inline bool arena_skip_thp_request(const char* no_arena_thp, bool thp_always, bool igpu_rule) {
