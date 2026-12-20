@@ -68,7 +68,8 @@ inline KqpCudaRequest kqp_cuda_resolve(const char* main_v, const char* exact_v, 
         return {1, true};  // STRATA_KQP_CUDA=1 defaults to exact mode
     }
     if (e_set && kqp_cuda_env_truthy(exact_v)) return {1, true};
-    return {0, false};
+    // default-on: fast mode (2) when no env is set; card_ok still gates it to sm_86/89/120
+    return {2, false};
 }
 
 inline KqpCudaRequest kqp_cuda_request() {
