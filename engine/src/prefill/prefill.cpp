@@ -8719,8 +8719,8 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                         // one expert's products from its blob on the device; `slot` (a ring slot, or -1 for a resident
                         // expert) is released once the blob is read; `cslot`: the expert-cache slot the blob is in (-1:
                         // a ring slot or the peer's), which STRATA_MMQ_DIRECT reads in place
-                        // Few-row experts (fewrows.hpp): research switch STRATA_PF_FEWROWS, off unless set
-                        static const bool fr_env = fewrows_switch(std::getenv("STRATA_PF_FEWROWS"), gp100_fp16_default(std::getenv("STRATA_PREFILL_MMQ")));
+                        // Few-row experts (fewrows.hpp): quantized grouped kernels (no dequantize), on by default; STRATA_PF_FEWROWS=0 disables
+                        static const bool fr_env = fewrows_switch(std::getenv("STRATA_PF_FEWROWS"), true);
                         bool fr_q_done = false;   // the layer's rows quantized to q8_1 (once per layer)
                         auto compute = [&](size_t j, const uint8_t* blob_dev, int slot, int32_t cslot) -> bool {
                             const int32_t e = order[j];
